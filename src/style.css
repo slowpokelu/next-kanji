@@ -3,7 +3,8 @@
    Dark-first brutalist Japanese, vermilion accent
    ======================================== */
 
-@import url("https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500;600;700;800&family=Noto+Serif+JP:wght@400;500;700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700&family=Klee+One:wght@400;600&display=swap");
+/* Web fonts are loaded from index.html via <link> (parallel with this CSS,
+   after preconnect) — the old @import here serialized font fetch behind CSS. */
 
 :root {
   --bg: #0E0E0C;
@@ -68,6 +69,20 @@ button:active { opacity: 0.85; }
 
 input, select, textarea { font-family: inherit; touch-action: manipulation; }
 a { color: var(--vermilion); text-decoration: none; }
+
+/* Keyboard focus — visible, on-brand, never shown for mouse clicks */
+:focus { outline: none; }
+:focus-visible {
+  outline: 2px solid var(--vermilion);
+  outline-offset: 2px;
+  z-index: 3;
+}
+.explorer-search:focus-visible {
+  outline: none;
+  box-shadow: inset 0 -2px 0 var(--vermilion);
+}
+
+::selection { background: var(--vermilion); color: #fff; }
 
 .mincho { font-family: var(--serif); }
 .gothic { font-family: var(--sans); }
@@ -1011,6 +1026,10 @@ a { color: var(--vermilion); text-decoration: none; }
   gap: 0;
 }
 .cell {
+  /* 2140 cells render at once — skip layout/paint for offscreen ones.
+     (The code comment in main.js always assumed this; now it's true.) */
+  content-visibility: auto;
+  contain-intrinsic-size: 80px 80px;
   aspect-ratio: 1 / 1;
   position: relative;
   background: transparent;
@@ -1269,6 +1288,7 @@ a { color: var(--vermilion); text-decoration: none; }
   grid-template-columns: 1fr auto;
   gap: 8px;
   align-items: stretch;
+  min-width: 280px;
 }
 .sync-input {
   padding: 10px 14px;
@@ -1643,8 +1663,66 @@ a { color: var(--vermilion); text-decoration: none; }
 .confirm-danger:hover { opacity: 0.9; }
 
 /* ========================================
+   Data-load error state
+   ======================================== */
+
+.load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 100dvh;
+  font-family: var(--serif);
+  text-align: center;
+  padding: 24px;
+}
+.load-error-title {
+  color: var(--vermilion);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 6px;
+}
+.load-error-sub {
+  color: var(--soft);
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+.load-error-btn {
+  margin-top: 12px;
+  padding: 12px 36px;
+  background: var(--vermilion);
+  color: #fff;
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  transition: opacity var(--transition);
+}
+.load-error-btn:hover { opacity: 0.9; }
+
+/* ========================================
    Responsive
    ======================================== */
+
+/* Mobile-only thin progress line (rendered in topbar, invisible on desktop
+   where the bottom bar carries progress) */
+.topbar-progress-mobile {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--rule);
+  pointer-events: none;
+}
+.topbar-progress-mobile-fill {
+  height: 100%;
+  width: var(--progress, 0%);
+  background: var(--vermilion);
+  transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
 
 @media (max-width: 960px) {
   .main {
@@ -1667,7 +1745,8 @@ a { color: var(--vermilion); text-decoration: none; }
 }
 
 @media (max-width: 640px) {
-  .topbar { grid-template-columns: 56px 1fr auto; }
+  .topbar { grid-template-columns: 56px 1fr auto; position: relative; }
+  .topbar-progress-mobile { display: block; }
   .topbar-brand { min-height: 56px; padding: 10px 0 8px; }
   .topbar-brand-kanji { font-size: 20px; }
   .topbar-brand-tag { display: none; }
@@ -1704,6 +1783,11 @@ a { color: var(--vermilion); text-decoration: none; }
   #app { grid-template-rows: calc(56px + env(safe-area-inset-top)) 1fr calc(64px + env(safe-area-inset-bottom)); }
   .main { padding-left: 0; }
   .bottombar { display: none; }
+
+  /* iOS zooms any focused input under 16px — keep inputs at 16px on touch */
+  .sync-input { font-size: 16px; }
+  .sync-row { min-width: 0; width: 100%; }
+  .settings-row:has(.sync-row) { flex-wrap: wrap; }
 
   .hero { min-height: 34dvh; }
   .hero-char { font-size: min(34vh, 220px); }

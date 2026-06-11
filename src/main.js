@@ -103,8 +103,10 @@ const JA_GLOSS = JA_GLOSS_DATA;
    ======================================== */
 
 async function loadKanjiData() {
+  // Throws on network failure / bad JSON — init() catches and shows retry UI.
   const base = import.meta.env.BASE_URL || "/";
   const res = await fetch(`${base}kanji_sorted.json`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
   state.kanjiData = data.sort((a, b) => {
     if (a.Frequency === 0 && b.Frequency === 0) return 0;
@@ -129,6 +131,10 @@ function loadState() {
     const theme = localStorage.getItem("nk3_theme");
     if (theme === "light") state.darkMode = false;
     else if (theme === "dark") state.darkMode = true;
+    else if (window.matchMedia?.("(prefers-color-scheme: light)").matches) {
+      // No saved choice — follow the system (matches the pre-paint script in index.html)
+      state.darkMode = false;
+    }
 
     const idx = localStorage.getItem("nk3_index");
     if (idx) state.currentIndex = parseInt(idx, 10) || 0;
@@ -387,12 +393,15 @@ function showToast(message) {
   if (existing) existing.remove();
   const el = document.createElement("div");
   el.className = "toast-container";
-  el.innerHTML = `<div class="toast">${escapeHtml(message)}</div>`;
+  el.innerHTML = `<div class="toast" role="status">${escapeHtml(message)}</div>`;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 2700);
 }
 
+let confirmPrevFocus = null;
+
 function showConfirm(title, message, onConfirm) {
+  confirmPrevFocus = document.activeElement;
   state.confirmDialog = { title, message, onConfirm };
   renderConfirm();
 }
@@ -401,6 +410,9 @@ function renderConfirm() {
   let el = document.getElementById("confirmOverlay");
   if (!state.confirmDialog) {
     if (el) el.remove();
+    // Hand focus back to whatever opened the dialog
+    if (confirmPrevFocus?.isConnected) confirmPrevFocus.focus();
+    confirmPrevFocus = null;
     return;
   }
   if (!el) {
@@ -410,15 +422,17 @@ function renderConfirm() {
   }
   const { title, message } = state.confirmDialog;
   el.innerHTML = `
-    <div class="confirm-dialog" data-stop-propagation>
-      <div class="confirm-title">${escapeHtml(title)}</div>
-      <div class="confirm-message">${escapeHtml(message)}</div>
+    <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage" data-stop-propagation>
+      <div class="confirm-title" id="confirmTitle">${escapeHtml(title)}</div>
+      <div class="confirm-message" id="confirmMessage">${escapeHtml(message)}</div>
       <div class="confirm-actions">
         <button class="confirm-btn confirm-cancel" data-action="confirm-cancel">取消</button>
         <button class="confirm-btn confirm-danger" data-action="confirm-ok">実行</button>
       </div>
     </div>
   `;
+  // Start keyboard focus on the safe option
+  el.querySelector(".confirm-cancel")?.focus();
   // Dismiss on backdrop click
   el.onclick = (e) => {
     if (e.target === el) {
@@ -449,7 +463,7 @@ function render() {
   const isKnown = state.knownSet.has(kanji.Kanji);
 
   app.innerHTML = `
-    ${renderTopBar(known, total)}
+    ${renderTopBar(known, total, pct)}
     ${renderModeRail()}
     <main class="main">
       ${renderHero(kanji, kanjiHidden, isKnown)}
@@ -462,11 +476,11 @@ function render() {
   if (fill) fill.style.setProperty("--progress", `${pct}%`);
 }
 
-function renderTopBar(known, total) {
+function renderTopBar(known, total, pct) {
   const idx = state.currentIndex + 1;
   return `
     <header class="topbar">
-      <button class="topbar-brand" data-action="jump-unknown" title="次の未習">
+      <button class="topbar-brand" data-action="jump-unknown" title="次の未習" aria-label="次の未習へ移動">
         <span class="topbar-brand-kanji">練習</span>
         <span class="topbar-brand-tag">三式</span>
       </button>
@@ -482,9 +496,12 @@ function renderTopBar(known, total) {
         </div>
       </div>
       <div class="topbar-right">
-        <button class="iconbtn" data-action="toggle-dark" title="${state.darkMode ? "昼" : "夜"}">${state.darkMode ? "昼" : "夜"}</button>
+        <button class="iconbtn" data-action="toggle-dark" title="${state.darkMode ? "昼に切替" : "夜に切替"}" aria-label="${state.darkMode ? "昼に切替" : "夜に切替"}">${state.darkMode ? "昼" : "夜"}</button>
         <button class="iconbtn" data-action="explorer" title="一覧">一覧</button>
         <button class="iconbtn" data-action="settings" title="設定">設定</button>
+      </div>
+      <div class="topbar-progress-mobile" aria-hidden="true">
+        <div class="topbar-progress-mobile-fill" style="--progress: ${pct}%"></div>
       </div>
     </header>
   `;
@@ -496,7 +513,7 @@ function renderModeRail() {
       ${MODES.map((m) => {
         const active = state.mode === m.id;
         return `
-          <button class="mode-btn ${active ? "active" : ""}" data-action="mode-${m.id}">
+          <button class="mode-btn ${active ? "active" : ""}" data-action="mode-${m.id}" aria-pressed="${active}">
             <span class="mode-btn-ja">${m.ja}</span>
             <span class="mode-btn-tag">${m.tag}</span>
           </button>
@@ -512,7 +529,7 @@ function renderHero(kanji, hidden, isKnown) {
   return `
     <div class="hero">
       ${!hidden ? `
-        <div class="hero-bg-freq">${freqStr}</div>
+        <div class="hero-bg-freq" aria-hidden="true">${freqStr}</div>
         <div class="hero-corner top-right">
           <span class="hero-corner-label">頻度</span>
           <span class="hero-corner-num freq">#${kanji.Frequency || "—"}</span>
@@ -520,8 +537,8 @@ function renderHero(kanji, hidden, isKnown) {
       ` : ""}
 
       <div class="hero-chips top-left">
-        <button class="hero-hide-btn ${state.hideReadings ? "active" : ""}" data-action="toggle-hide" title="${state.hideReadings ? "読み/意味を表示" : "読み/意味を隠す"}">読${state.hideReadings ? "見" : "隠"}</button>
-        <button class="hero-hide-btn ${state.hideKanji ? "active" : ""}" data-action="toggle-hide-kanji" title="${state.hideKanji ? "字を表示" : "字を隠す"}">字${state.hideKanji ? "見" : "隠"}</button>
+        <button class="hero-hide-btn ${state.hideReadings ? "active" : ""}" data-action="toggle-hide" aria-pressed="${state.hideReadings}" title="${state.hideReadings ? "読み/意味を表示" : "読み/意味を隠す"}">読${state.hideReadings ? "見" : "隠"}</button>
+        <button class="hero-hide-btn ${state.hideKanji ? "active" : ""}" data-action="toggle-hide-kanji" aria-pressed="${state.hideKanji}" title="${state.hideKanji ? "字を表示" : "字を隠す"}">字${state.hideKanji ? "見" : "隠"}</button>
       </div>
 
       ${hidden ? `
@@ -546,7 +563,7 @@ function renderSidePanel(kanji, hidden, isKnown, readingsHidden) {
   const isIgnored = state.ignoredSet.has(kanji.Kanji);
 
   return `
-    <aside class="side-panel ${readingsHidden ? "hiding" : ""}" ${readingsHidden ? 'data-action="reveal"' : ""}>
+    <aside class="side-panel ${readingsHidden ? "hiding" : ""}" ${readingsHidden ? 'data-action="reveal" role="button" tabindex="0" aria-label="読みを表示"' : ""}>
       <div class="side-meaning">
         <div class="side-meaning-label">${getMeaningLabel(kanji)}</div>
         <div class="side-meaning-text ${hidden && state.mode === "recall" ? "recall" : ""} ${!getMeaning(kanji) ? "empty" : ""}">
@@ -622,7 +639,7 @@ function renderBottomBar(kanji, known, total, pct, hidden) {
     <footer class="bottombar">
       <div class="bottombar-pct">${pct.toFixed(1)}%</div>
       <div class="bottombar-progress">
-        <div class="bottombar-track">
+        <div class="bottombar-track" role="progressbar" aria-label="習得進捗" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${known}">
           <div class="bottombar-fill" style="--progress: ${pct}%"></div>
           ${[10, 20, 30, 40, 50, 60, 70, 80, 90].map((t) =>
             `<div class="bottombar-tick" style="left: ${t}%"></div>`
@@ -664,7 +681,7 @@ function renderExplorer() {
   return `
     <div class="view" data-view="explorer">
       <header class="view-head">
-        <button class="view-back" data-action="close-view">戻</button>
+        <button class="view-back" data-action="close-view" aria-label="戻る">戻</button>
         <div class="view-title">
           <span class="view-title-ja">一覧</span>
           <span class="view-title-sub">総覧</span>
@@ -674,10 +691,10 @@ function renderExplorer() {
         </div>
       </header>
       <div class="explorer-toolbar">
-        <input type="text" id="explorerSearch" class="explorer-search" placeholder="検索 — 漢字・読み・意味" autocomplete="off" value="${escapeHtml(state.explorerQuery)}" />
-        <div class="explorer-filters">
+        <input type="search" id="explorerSearch" class="explorer-search" placeholder="検索 — 漢字・読み・意味" aria-label="漢字・読み・意味で検索" enterkeyhint="search" autocomplete="off" value="${escapeHtml(state.explorerQuery)}" />
+        <div class="explorer-filters" role="group" aria-label="絞り込み">
           ${FILTERS.map((f) => `
-            <button class="explorer-filter ${filter === f.id ? "active" : ""}" data-action="filter-${f.id}">
+            <button class="explorer-filter ${filter === f.id ? "active" : ""}" data-action="filter-${f.id}" aria-pressed="${filter === f.id}">
               <span class="explorer-filter-ja">${f.ja}</span>
               <span class="explorer-filter-count">${f.count}</span>
             </button>
@@ -738,6 +755,7 @@ function updateExplorerFilterUi(el) {
   el.querySelectorAll(".explorer-filter").forEach((btn) => {
     const id = btn.dataset.action.slice("filter-".length);
     btn.classList.toggle("active", id === filter);
+    btn.setAttribute("aria-pressed", String(id === filter));
     const c = btn.querySelector(".explorer-filter-count");
     if (c) c.textContent = counts[id] ?? "";
   });
@@ -840,7 +858,7 @@ function renderSettingsBody() {
           <span class="settings-row-ja">字体</span>
           <span class="settings-row-sub">フォント</span>
         </div>
-        <select class="select" data-action="change-kanji-font">${fontOptions}</select>
+        <select class="select" data-action="change-kanji-font" aria-label="字体">${fontOptions}</select>
       </div>
       <div class="font-preview">
         <span class="font-preview-chars" style="${fontFam}">永遠夢光風</span>
@@ -856,14 +874,14 @@ function renderSettingsBody() {
           <span class="settings-row-ja">筆順</span>
           <span class="settings-row-sub">予備</span>
         </div>
-        <select class="select" data-action="change-stroke-site">${strokeOptions}</select>
+        <select class="select" data-action="change-stroke-site" aria-label="筆順サイト">${strokeOptions}</select>
       </div>
       <div class="settings-row">
         <div class="settings-row-label">
           <span class="settings-row-ja">辞書</span>
           <span class="settings-row-sub">検索</span>
         </div>
-        <select class="select" data-action="change-lookup-site">${lookUpOptions}</select>
+        <select class="select" data-action="change-lookup-site" aria-label="辞書サイト">${lookUpOptions}</select>
       </div>
 
       <div class="section-head">
@@ -883,8 +901,8 @@ function renderSettingsBody() {
           <span class="settings-row-ja">記録受信</span>
           <span class="settings-row-sub">Import</span>
         </div>
-        <div class="sync-row" style="min-width: 280px;">
-          <input type="text" id="syncCodeInput" class="sync-input" placeholder="同期コードを貼付" autocomplete="off" />
+        <div class="sync-row">
+          <input type="text" id="syncCodeInput" class="sync-input" placeholder="同期コードを貼付" aria-label="同期コード" autocomplete="off" />
           <button class="sync-btn" data-action="import-sync-code">適用</button>
         </div>
       </div>
@@ -957,7 +975,7 @@ function renderSettings() {
   return `
     <div class="view" data-view="settings">
       <header class="view-head">
-        <button class="view-back" data-action="close-view">戻</button>
+        <button class="view-back" data-action="close-view" aria-label="戻る">戻</button>
         <div class="view-title">
           <span class="view-title-ja">設定</span>
           <span class="view-title-sub">環境</span>
@@ -1055,14 +1073,14 @@ function closeView() {
 function renderStrokeOrderShell() {
   const siteLabel = STROKE_ORDER_SITES[state.strokeOrderSite]?.label || "外部";
   return `
-    <div class="stroke-dialog" data-stop-propagation>
+    <div class="stroke-dialog" role="dialog" aria-modal="true" aria-label="筆順" data-stop-propagation>
       <div class="stroke-head">
         <div class="stroke-head-left">
           <span class="stroke-head-title">筆順</span>
           <span class="stroke-head-kanji kanji"></span>
         </div>
         <div class="stroke-head-counter">00 / 00</div>
-        <button class="stroke-close-btn" data-action="stroke-close" aria-label="Close">×</button>
+        <button class="stroke-close-btn" data-action="stroke-close" aria-label="閉じる">×</button>
       </div>
       <div class="stroke-canvas"></div>
       <div class="stroke-controls">
@@ -1074,17 +1092,23 @@ function renderStrokeOrderShell() {
   `;
 }
 
+let strokePrevFocus = null;
+
 function renderStrokeOrder() {
   let el = document.getElementById("strokeOverlay");
   if (!state.strokeOrderModal) {
     if (el) el.remove();
+    if (strokePrevFocus?.isConnected) strokePrevFocus.focus();
+    strokePrevFocus = null;
     return;
   }
   if (!el) {
+    strokePrevFocus = document.activeElement;
     el = document.createElement("div");
     el.id = "strokeOverlay";
     el.innerHTML = renderStrokeOrderShell();
     document.body.appendChild(el);
+    el.querySelector(".stroke-close-btn")?.focus();
     requestAnimationFrame(() => {
       el.querySelector(".stroke-dialog")?.classList.add("entering");
     });
@@ -1477,6 +1501,7 @@ document.addEventListener("click", (e) => {
       render();
       break;
     case "stroke-order": openStrokeOrder(); break;
+    case "reload": location.reload(); break;
     case "stroke-close": closeStrokeOrder(); break;
     case "stroke-replay": animateStrokeOrder(); break;
     case "stroke-numbers": toggleStrokeNumbers(); break;
@@ -1655,17 +1680,28 @@ document.addEventListener("keydown", (e) => {
    Init
    ======================================== */
 
+function renderLoadError() {
+  document.getElementById("app").innerHTML = `
+    <div class="load-error" role="alert">
+      <div class="load-error-title">データ読込失敗</div>
+      <div class="load-error-sub">通信状態を確認してください</div>
+      <button class="load-error-btn" data-action="reload">再試行</button>
+    </div>
+  `;
+}
+
 async function init() {
-  await loadKanjiData();
+  try {
+    await loadKanjiData();
+  } catch {
+    loadState(); // still apply theme/font so the error screen matches prefs
+    renderLoadError();
+    return;
+  }
   loadState();
 
   if (state.kanjiData.length === 0) {
-    document.getElementById("app").innerHTML = `
-      <div class="loading" style="color: var(--vermilion)">
-        <p>データ読込失敗</p>
-        <p style="font-size: 12px; letter-spacing: 2px; opacity: 0.7">再読込してください</p>
-      </div>
-    `;
+    renderLoadError();
     return;
   }
 

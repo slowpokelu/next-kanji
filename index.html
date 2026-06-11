@@ -3,7 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Master Japanese kanji with spaced repetition" />
+    <meta name="description" content="頻度順の漢字練習 — 2140字を習得" />
+    <meta property="og:title" content="練習 — 漢字" />
+    <meta property="og:description" content="頻度順の漢字練習 — 2140字を習得" />
+    <meta property="og:type" content="website" />
     <meta name="theme-color" content="#0E0E0C" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -13,14 +16,40 @@
     <link rel="icon" type="image/svg+xml" href="/apple-touch-icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.svg" />
     <link rel="apple-touch-icon-precomposed" href="/apple-touch-icon.svg" />
+    <!-- Apply saved (or system) theme before first paint — no dark flash for light users -->
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("nk3_theme");
+          var light = t === "light" || (!t && window.matchMedia("(prefers-color-scheme: light)").matches);
+          if (light) {
+            document.documentElement.setAttribute("data-theme", "light");
+            var m = document.querySelector('meta[name="theme-color"]');
+            if (m) m.content = "#EFEBDF";
+          }
+        } catch (e) { /* private mode etc. — default dark */ }
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500;600;700;800&family=Noto+Serif+JP:wght@400;500;700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700&family=Klee+One:wght@400;600&display=swap"
+    />
   </head>
   <body>
     <div id="app">
-      <div class="loading">
-        <div class="loading-spinner"></div>
+      <div class="loading" role="status" aria-live="polite">
+        <div class="loading-spinner" aria-hidden="true"></div>
         <p>読み込み中...</p>
       </div>
     </div>
+    <noscript>
+      <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0E0E0C;color:#F2EFE6;font-family:serif;letter-spacing:0.2em;text-align:center;padding:24px;">
+        JavaScript が必要です — このアプリは JavaScript で動きます。
+      </div>
+    </noscript>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
